@@ -33,11 +33,11 @@ function App() {
   ];
 
   const handleUpload = (event) => {
-    const file = event.target.files[0];
+    const file = event.target.files?.[0];
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = function () {
+    reader.onload = () => {
       setImageSrc(reader.result);
     };
     reader.readAsDataURL(file);
@@ -72,53 +72,101 @@ function App() {
       const canvas = document.createElement("canvas");
       const ctx = canvas.getContext("2d");
 
+      if (!ctx) return;
+
       canvas.width = img.width;
       canvas.height = img.height;
 
       ctx.drawImage(img, 0, 0);
-      ctx.fillStyle = textColor;
-      ctx.strokeStyle = strokeColor;
-      ctx.textAlign = "center";
-      ctx.lineWidth = 5;
-      ctx.font = `bold ${Math.max(26, img.width * (fontSize / 900))}px Impact, Arial Black, sans-serif`;
 
-      const maxWidth = img.width * 0.88;
+      const maxTextWidth = canvas.width * 0.88;
+      const topY = canvas.height * (topOffset / 100);
+      const bottomY = canvas.height * (1 - bottomOffset / 100);
 
-      function drawWrappedText(text, y, fromBottom = false) {
+      function getLines(text, currentFontSize, fontFamily) {
+        ctx.font = `bold ${currentFontSize}px ${fontFamily}`;
         const words = text.toUpperCase().split(" ");
         const lines = [];
         let line = "";
 
-        for (let i = 0; i < words.length; i++) {
-          const testLine = line + words[i] + " ";
-          const metrics = ctx.measureText(testLine);
+        for (let i = 0; i < words.length; i += 1) {
+          const testLine = `${line}${words[i]} `;
+          const width = ctx.measureText(testLine).width;
 
-          if (metrics.width > maxWidth && i > 0) {
+          if (width > maxTextWidth && line !== "") {
             lines.push(line.trim());
-            line = words[i] + " ";
+            line = `${words[i]} `;
           } else {
             line = testLine;
           }
         }
 
-        lines.push(line.trim());
+        if (line.trim()) {
+          lines.push(line.trim());
+        }
 
-        const lineHeight = Math.max(34, img.width * 0.05);
+        return lines;
+      }
 
-        let startY = y;
-        if (fromBottom) {
+      function fitText(text, startFontSize, maxLines = 3) {
+        const fontFamily = "Impact, Arial Black, sans-serif";
+        let size = startFontSize;
+        let lines = [];
+
+        while (size > 18) {
+          lines = getLines(text, size, fontFamily);
+
+          const tooWide = lines.some((line) => {
+            ctx.font = `bold ${size}px ${fontFamily}`;
+            return ctx.measureText(line).width > maxTextWidth;
+          });
+
+          if (!tooWide && lines.length <= maxLines) {
+            return { size, lines, fontFamily };
+          }
+
+          size -= 2;
+        }
+
+        return {
+          size: 18,
+          lines: getLines(text, 18, fontFamily),
+          fontFamily,
+        };
+      }
+
+      function drawTextBlock(text, y, position = "top") {
+        if (!text.trim()) return;
+
+        const fitted = fitText(text, Math.round(canvas.width * (fontSize / 900)), 3);
+        const { size, lines, fontFamily } = fitted;
+
+        ctx.font = `bold ${size}px ${fontFamily}`;
+        ctx.fillStyle = textColor;
+        ctx.strokeStyle = strokeColor;
+        ctx.lineWidth = Math.max(3, size * 0.08);
+        ctx.textAlign = "center";
+        ctx.lineJoin = "round";
+
+        const lineHeight = size * 1.05;
+
+        let startY;
+
+        if (position === "top") {
+          startY = y + size;
+        } else {
           startY = y - (lines.length - 1) * lineHeight;
         }
 
-        lines.forEach((currentLine, index) => {
-          const lineY = startY + index * lineHeight;
-          ctx.strokeText(currentLine, canvas.width / 2, lineY);
-          ctx.fillText(currentLine, canvas.width / 2, lineY);
+        lines.forEach((line, index) => {
+          const currentY = startY + index * lineHeight;
+          ctx.strokeText(line, canvas.width / 2, currentY);
+          ctx.fillText(line, canvas.width / 2, currentY);
         });
       }
 
-      drawWrappedText(topText, img.height * (topOffset / 100 + 0.05), false);
-      drawWrappedText(bottomText, img.height * (1 - bottomOffset / 100 - 0.02), true);
+      drawTextBlock(topText, topY, "top");
+      drawTextBlock(bottomText, bottomY, "bottom");
 
       const link = document.createElement("a");
       link.download = "meme.png";
@@ -146,7 +194,7 @@ function App() {
             <div className="card glass">
               <h2>Картинка</h2>
               <p className="card-text">Додай свою фотку і починай творити хаос 😎</p>
-              <button className="primary-btn" onClick={() => fileInputRef.current.click()}>
+              <button className="primary-btn" onClick={() => fileInputRef.current?.click()}>
                 Завантажити картинку
               </button>
               <input
